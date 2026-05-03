@@ -1,0 +1,80 @@
+# Linux qemu command
+# Linux server kvm no gtk running macOS Tahoe Installer 26.4.1 to VirtIO disk
+#
+# c68z processor is:
+# Intel(R) Core(TM) i5-8500B CPU @ 3.00GHz
+# Coffee Lake
+# 6 cores, 64 GiB RAM, no hyper-threading
+#
+# -L is library path: none on Linux
+# -S is freeze CPU at startup, Linux does not us it
+# -spice is convenience client. Linux does not use it
+# — other spice -chardev -mon
+# NO: macOS does not have virtio-vga driver, so run installer with vmwave-svga
+# second Tahoe installer reboot is black screen, use virtio-vga
+# NO: -display vnc=:1 has no password
+# macOS hasno support for -device virtio-net-pci,netdev=net0, use -device e1000,netdev=net0
+# macOS only: -netdev vmnet-shared,id=net0
+# UTM only: -cpu Skylake-Client
+# macOS: -accel tcg,thread=multi,tb-size=2048
+# macOS: -global PIIX4_PM.disable_s3=1
+# macOS: -global ICH9-LPC.disable_s3=1
+# OpenCore NVMe must be read-write or it won’t boot. It won’t actually be written to
+# -device isa-debugcon captures debug logs from firmware, efi and macOS XNU kernel
+#
+# debug logging
+# OpenCore outputs to COM2 and on-display below the OpenCore menu
+# macOS outputs to COM2
+# stderr provides some additional output
+#
+# qemu is run in a foregorund shell that has QEMU monitor input and output
+# qemu shell also displays stderr output which is 10 or so lines
+# COM2 is streamed to file debug.log
+#
+# io port 0x402 does not exist anymore
+qemu-system-x86_64 \
+-enable-kvm \
+-nodefaults \
+-m 32G \
+-machine q35,accel=kvm,kernel-irqchip=on,vmport=off,hpet=off \
+-cpu Haswell-noTSX,kvm=on,vendor=GenuineIntel,check,\
++invtsc,+vmware-cpuid-freq,+pcid,+ssse3,+sse4.2,+popcnt,\
++avx,+avx2,+aes,+fma,+bmi1,+bmi2,\
++smep,+l3-cache,+topoext,+xsave,+xsaveopt,+vme \
+-smp 2,sockets=1,cores=2,threads=1 \
+-device VGA,vgamem_mb=128 \
+-display none \
+-object secret,id=vncsec0,data=p1234 \
+-monitor stdio \
+-chardev file,id=LOG_FILE,path=/mnt/f/kvm/Data/c144-260429/debug.log,append=on \
+-device isa-serial,chardev=LOG_FILE,index=0 \
+-device virtio-rng-pci \
+-device isa-applesmc,osk="ourhardworkbythesewordsguardedpleasedontsteal(c)AppleComputerInc" \
+\
+-drive if=pflash,format=raw,readonly=on,file=/mnt/f/kvm/Data/c144-260429/OVMF_CODE.fd \
+-drive if=pflash,format=raw,file=/mnt/f/kvm/Data/c144-260429/OVMF_VARS_1920x1080.fd \
+\
+-device qemu-xhci,id=usb3 \
+-device virtio-tablet-pci \
+-device usb-kbd,bus=usb3.0 \
+\
+-device virtio-blk-pci,drive=OpenCoreBootVirtIO,serial=OPEN_CORE_VIRTIO,\
+bootindex=0 \
+-drive file=/mnt/f/kvm/Data/c144-260425/OpenCore-260425-2322-install.disk.img,id=OpenCoreBootVirtIO,\
+if=none,format=raw,cache=unsafe,aio=io_uring \
+\
+-device usb-storage,bus=usb3.0,drive=INSTALL_MEDIA,\
+bootindex=1,removable=on \
+-drive file=/mnt/f/kvm/Data/macOS_26.4.1_Install.img,id=INSTALL_MEDIA,\
+if=none,format=raw,readonly=on,cache=unsafe \
+\
+-object iothread,id=iothread0 \
+-device virtio-blk-pci,drive=MacHDD,serial=MacHDD_VIRTIO,\
+physical_block_size=4096,logical_block_size=4096,discard_granularity=4096,\
+iothread=iothread0,bootindex=2 \
+-drive file=/mnt/f/kvm/Data/c144-260429/260429-C144HD.qcow2,id=MacHDD,\
+if=none,format=qcow2,discard=unmap,detect-zeroes=unmap,cache=unsafe,aio=io_uring \
+\
+-netdev user,id=net0,hostfwd=tcp::2224-:22,hostfwd=tcp::5903-:5900 \
+-device e1000-82545em,netdev=net0 \
+-vnc :7,password-secret=vncsec0
